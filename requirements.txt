@@ -1,0 +1,6 @@
+cat << 'EOF' > requirements.txt
+streamlit
+groq
+requests
+python-dotenv
+EOF
