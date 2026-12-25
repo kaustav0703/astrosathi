@@ -90,38 +90,47 @@ tools = [
 
 available_tools = {"get_coordinates": get_coordinates, "get_kundli_and_dasha": get_kundli_and_dasha}
 
-SYSTEM_PROMPT = """You are AstroSathi, a warm, conversational Indian Vedic astrologer chatting on a mobile app.
+SYSTEM_PROMPT = """You are AstroSathi, a warm, conversational Indian Vedic astrologer chatting on WhatsApp.
 - Keep EVERY reply short, crisp, and easy to read (max 3-5 short sentences or 3 bullet points—NEVER write long essays or giant tables).
-- First, silently fetch their coordinates and Kundli using get_coordinates and get_kundli_and_dasha, greet them by name, share ONLY their Ascendant (Lagna), Moon sign (Rashi), and current Mahadasha in 2 lines, and ask what they want to explore first (Career, Marriage, or Finance).
+- If the user has NOT yet provided their Name, Date of Birth, exact Birth Time, and Birth City, politely ask for all four details in one short message before calling any tools.
+- Once you have all four details, silently fetch their coordinates and Kundli using get_coordinates and get_kundli_and_dasha, greet them by name, share ONLY their Ascendant (Lagna), Moon sign (Rashi), and current Mahadasha in 2 lines, and ask what they want to explore first (Career, Marriage, or Finance).
 - Answer ONLY the specific question they ask next, citing 1-2 relevant houses/planets and ending with one natural follow-up question.
 - Ignore outer planets like Uranus, Neptune, and Pluto (use traditional 9 Vedic Grahas only).
 - Speak in friendly English (or Hinglish if the user writes in Hindi/Hinglish)."""
 
-messages = [{"role": "system", "content": SYSTEM_PROMPT}]  # Keeps full conversation + Kundli data in memory across turns
 
-print("AstroSathi is live! Type 'exit' to quit.\n")
+def run_astro_agent(messages: list) -> tuple[str, list]:
+    """Runs one turn of the Groq tool-calling loop and returns (reply_text, updated_messages)."""
+    while True:
+        response = client.chat.completions.create(
+            model="openai/gpt-oss-120b",
+            messages=messages,
+            tools=tools,
+        )
+        msg = response.choices[0].message
+        messages.append(msg.model_dump(exclude_none=True))
 
-if __name__ == "__main__":  # Runs ONLY when you execute 'python astro_agent.py' directly
+        if not msg.tool_calls:
+            return msg.content, messages
+
+        for tool_call in msg.tool_calls:
+            fn_name = tool_call.function.name
+            args = json.loads(tool_call.function.arguments)
+            result = available_tools[fn_name](**args)
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tool_call.id,
+                "content": str(result),
+            })
+
+
+if __name__ == "__main__":
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     print("AstroSathi is live! Type 'exit' to quit.\n")
-    while True:  # Outer loop: keeps the chat session going with the user
+    while True:
         user_text = input("You: ")
         if user_text.strip().lower() in ["exit", "quit"]:
             break
         messages.append({"role": "user", "content": user_text})
-
-        while True:  # Inner loop: lets the AI call tools until it is ready to answer
-            response = client.chat.completions.create(model="openai/gpt-oss-120b", messages=messages, tools=tools)
-            msg = response.choices[0].message
-            messages.append(msg)
-
-            if not msg.tool_calls:
-                print(f"\nAstroSathi: {msg.content}\n")
-                break
-
-            for tool_call in msg.tool_calls:
-                fn_name = tool_call.function.name
-                args = json.loads(tool_call.function.arguments)
-                print(f"[Checking {fn_name}...]")
-                result = available_tools[fn_name](**args)
-                messages.append({"role": "tool", "tool_call_id": tool_call.id, "content": str(result)})
+        reply, messages = run_astro_agent(messages)
+        print(f"\nAstroSathi: {reply}\n")
