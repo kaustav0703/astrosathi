@@ -49,7 +49,8 @@ def get_kundli_and_dasha(year: int, month: int, date: int, hours: int, minutes: 
                     "retrograde": info.get("isRetro"),
                 }
 
-    return {"planets": clean_planets, "maha_dasas": dasha_raw}
+    return json.dumps({"planets": clean_planets, "maha_dasas": dasha_raw}, separators=(",", ":"))
+
 
 
 tools = [
@@ -101,14 +102,19 @@ SYSTEM_PROMPT = """You are AstroSathi, a warm, conversational Indian Vedic astro
 
 def run_astro_agent(messages: list) -> tuple[str, list]:
     """Runs one turn of the Groq tool-calling loop and returns (reply_text, updated_messages)."""
+    # Keep system prompt + most recent 12 messages so token count stays well under Groq's 8,000 TPM limit
+    trimmed_messages = [messages[0]] + messages[-12:] if len(messages) > 13 else messages
+
     while True:
         response = client.chat.completions.create(
-            model="openai/gpt-oss-120b",
-            messages=messages,
+            model="llama-3.3-70b-versatile",
+            messages=trimmed_messages,
             tools=tools,
         )
         msg = response.choices[0].message
-        messages.append(msg.model_dump(exclude_none=True))
+        msg_dict = msg.model_dump(exclude_none=True)
+        trimmed_messages.append(msg_dict)
+        messages.append(msg_dict)
 
         if not msg.tool_calls:
             return msg.content, messages
@@ -117,11 +123,14 @@ def run_astro_agent(messages: list) -> tuple[str, list]:
             fn_name = tool_call.function.name
             args = json.loads(tool_call.function.arguments)
             result = available_tools[fn_name](**args)
-            messages.append({
+            tool_msg = {
                 "role": "tool",
                 "tool_call_id": tool_call.id,
                 "content": str(result),
-            })
+            }
+            trimmed_messages.append(tool_msg)
+            messages.append(tool_msg)
+
 
 
 if __name__ == "__main__":
