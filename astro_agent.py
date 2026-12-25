@@ -107,7 +107,7 @@ def run_astro_agent(messages: list) -> tuple[str, list]:
 
     while True:
         response = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model="openai/gpt-oss-120b",
             messages=trimmed_messages,
             tools=tools,
         )
